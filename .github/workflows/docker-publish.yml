@@ -13,7 +13,11 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # contents: write is required to create the release below. It was `read`,
+      # so `gh release create` was failing with 403 on every run -- silently,
+      # because that step ends in `2>/dev/null || true`. No release or tag has
+      # ever been created in this repository as a result.
+      contents: write
       packages: write
 
     steps:
@@ -37,28 +41,52 @@ jobs:
         id: timestamp
         run: echo "timestamp=$(date +'%Y%m%d-%H%M%S')" >> $GITHUB_OUTPUT
 
+      - name: Compute image name
+        id: image
+        # GHCR rejects uppercase in image names: "repository name must be
+        # lowercase". github.repository is "wickedyoda/WhiskFul-Recipe-App-main",
+        # and Docker requires the repository portion to be lowercase, so the
+        # explicit tag lists below failed with
+        #   invalid tag "ghcr.io/wickedyoda/WhiskFul-Recipe-App-main-backend:<sha>"
+        # while docker/metadata-action succeeded, because it lowercases
+        # internally. ${VAR,,} is bash 4 lowercase expansion.
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - name: Get next alpha version
         id: versioning
+        # gh needs a token in a non-interactive runner. Without it every call
+        # failed, `2>/dev/null` hid the error, and get_next_version.py always
+        # fell through to its "alpha-1.00.001" default -- so the version would
+        # never have advanced even once the release step started working.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NEXT_VERSION=$(gh release list --repo ${{ github.repository }} --limit 5 --json tagName 2>/dev/null \
+          NEXT_VERSION=$(gh release list --repo ${{ github.repository }} --limit 5 --json tagName \
             | python3 scripts/get_next_version.py)
           echo "version=$NEXT_VERSION" >> $GITHUB_OUTPUT
           echo "Next version: $NEXT_VERSION"
 
       - name: Create GitHub Release for version tag
         if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Idempotent without masking real failures: if the release already
+          # exists (re-run of the same commit) `gh release view` confirms that
+          # and we succeed. Any other error -- bad token, missing permission --
+          # fails the step, which is what `|| true` was previously hiding.
           gh release create "${{ steps.versioning.outputs.version }}" \
             --repo ${{ github.repository }} \
             --title "Recipe App ${{ steps.versioning.outputs.version }}" \
             --notes "Auto-deployed from master with CVE patches and theme fixes" \
-            --prerelease 2>/dev/null || true
+            --prerelease \
+          || gh release view "${{ steps.versioning.outputs.version }}" --repo ${{ github.repository }} >/dev/null
 
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.image.outputs.name }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -72,11 +100,11 @@ jobs:
           file: ./Dockerfile.backend
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}-backend:${{ github.sha }}
-            ghcr.io/${{ github.repository }}-backend:latest
-            ghcr.io/${{ github.repository }}-backend:alpha-1.0
-            ghcr.io/${{ github.repository }}-backend:${{ steps.versioning.outputs.version }}
-            ghcr.io/${{ github.repository }}-backend:${{ steps.timestamp.outputs.timestamp }}
+            ${{ steps.image.outputs.name }}-backend:${{ github.sha }}
+            ${{ steps.image.outputs.name }}-backend:latest
+            ${{ steps.image.outputs.name }}-backend:alpha-1.0
+            ${{ steps.image.outputs.name }}-backend:${{ steps.versioning.outputs.version }}
+            ${{ steps.image.outputs.name }}-backend:${{ steps.timestamp.outputs.timestamp }}
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Build and push frontend
@@ -86,9 +114,9 @@ jobs:
           file: ./Dockerfile.frontend
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}-frontend:${{ github.sha }}
-            ghcr.io/${{ github.repository }}-frontend:latest
-            ghcr.io/${{ github.repository }}-frontend:alpha-1.0
-            ghcr.io/${{ github.repository }}-frontend:${{ steps.versioning.outputs.version }}
-            ghcr.io/${{ github.repository }}-frontend:${{ steps.timestamp.outputs.timestamp }}
+            ${{ steps.image.outputs.name }}-frontend:${{ github.sha }}
+            ${{ steps.image.outputs.name }}-frontend:latest
+            ${{ steps.image.outputs.name }}-frontend:alpha-1.0
+            ${{ steps.image.outputs.name }}-frontend:${{ steps.versioning.outputs.version }}
+            ${{ steps.image.outputs.name }}-frontend:${{ steps.timestamp.outputs.timestamp }}
           labels: ${{ steps.meta.outputs.labels }}
