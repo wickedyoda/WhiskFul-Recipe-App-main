@@ -212,19 +212,21 @@ jobs:
           load: true
           tags: recipe-app-backend:${{ github.sha }}
 
-      - name: Trivy backend vulnerability scan
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: recipe-app-backend:${{ github.sha }}
-          scanners: "vuln"
-          format: "sarif"
-          output: "trivy-backend.sarif"
-          severity: "CRITICAL,HIGH"
-          # 2,546 of 2,589 open alerts had no published fix -- Debian base-image
-          # packages (ffmpeg, libxml2, openssl) that cannot be patched by us and
-          # can never clear. Report only what is actionable.
-          ignore-unfixed: "true"
-          exit-code: "0"
+      - name: Trivy backend vulnerability scan (fixable only)
+        # The trivy-action ignores both --severity and --ignore-unfixed when
+        # format is sarif ("Building SARIF report with all severities"), which is
+        # why 2,589 alerts accumulated -- low/note severities and 2,546 CVEs with
+        # no published fix. Run the CLI directly so the flags are actually applied.
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image \
+              --severity CRITICAL,HIGH \
+              --ignore-unfixed \
+              --format sarif \
+              --output /work/trivy-backend.sarif \
+              recipe-app-backend:${{ github.sha }}
 
       - name: Trivy backend image secret scan
         uses: aquasecurity/trivy-action@master
@@ -245,16 +247,17 @@ jobs:
           load: true
           tags: recipe-app-frontend:${{ github.sha }}
 
-      - name: Trivy frontend vulnerability scan
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: recipe-app-frontend:${{ github.sha }}
-          scanners: "vuln"
-          format: "sarif"
-          output: "trivy-frontend.sarif"
-          severity: "CRITICAL,HIGH"
-          ignore-unfixed: "true"
-          exit-code: "0"
+      - name: Trivy frontend vulnerability scan (fixable only)
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image \
+              --severity CRITICAL,HIGH \
+              --ignore-unfixed \
+              --format sarif \
+              --output /work/trivy-frontend.sarif \
+              recipe-app-frontend:${{ github.sha }}
 
       - name: Trivy frontend image secret scan
         uses: aquasecurity/trivy-action@master
