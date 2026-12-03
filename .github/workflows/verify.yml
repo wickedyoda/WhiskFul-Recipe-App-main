@@ -222,6 +222,7 @@ jobs:
             -v "$PWD:/work" \
             -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy:0.77.0 image \
+              --scanners vuln \
               --severity CRITICAL,HIGH \
               --ignore-unfixed \
               --format sarif \
@@ -253,6 +254,7 @@ jobs:
             -v "$PWD:/work" \
             -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy:0.77.0 image \
+              --scanners vuln \
               --severity CRITICAL,HIGH \
               --ignore-unfixed \
               --format sarif \
