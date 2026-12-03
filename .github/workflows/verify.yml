@@ -206,6 +206,10 @@ jobs:
           context: .
           file: ./Dockerfile.backend
           push: false
+          # Without load the image stays inside the buildx cache and Trivy has
+          # nothing local to read, so the scan could report a different image
+          # than the one just built.
+          load: true
           tags: recipe-app-backend:${{ github.sha }}
 
       - name: Trivy backend vulnerability scan
@@ -216,6 +220,10 @@ jobs:
           format: "sarif"
           output: "trivy-backend.sarif"
           severity: "CRITICAL,HIGH"
+          # 2,546 of 2,589 open alerts had no published fix -- Debian base-image
+          # packages (ffmpeg, libxml2, openssl) that cannot be patched by us and
+          # can never clear. Report only what is actionable.
+          ignore-unfixed: "true"
           exit-code: "0"
 
       - name: Trivy backend image secret scan
@@ -226,7 +234,7 @@ jobs:
           format: "table"
           severity: "CRITICAL,HIGH"
           exit-code: "1"
-          skip-dirs: "/opt/venv/lib/python3.14/site-packages/yt_dlp/extractor"
+          skip-dirs: "/opt/venv/lib/python3.15/site-packages/yt_dlp/extractor"
 
       - name: Build frontend image for scan
         uses: docker/build-push-action@v7
@@ -234,6 +242,7 @@ jobs:
           context: .
           file: ./Dockerfile.frontend
           push: false
+          load: true
           tags: recipe-app-frontend:${{ github.sha }}
 
       - name: Trivy frontend vulnerability scan
@@ -244,6 +253,7 @@ jobs:
           format: "sarif"
           output: "trivy-frontend.sarif"
           severity: "CRITICAL,HIGH"
+          ignore-unfixed: "true"
           exit-code: "0"
 
       - name: Trivy frontend image secret scan
