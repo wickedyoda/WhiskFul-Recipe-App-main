@@ -1,6 +1,6 @@
 fastapi>=0.162.7
 uvicorn[standard]>=0.54.0
-sqlalchemy>=2.1.8
+sqlalchemy>=2.1.9
 # The DSN in config.py, docker-compose.yml and CI is mysql+mysqlconnector://,
 # so this is the driver actually required at runtime. It was missing from this
 # file and only happened to be present in the built image because the builder
